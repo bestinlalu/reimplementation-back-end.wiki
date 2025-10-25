@@ -1,4 +1,4 @@
-#### Response Type Mapping
+# Response Type Mapping
 - Purpose: In Expertiza, each Response is associated with a specific type of ResponseMap (e.g., ReviewResponseMap, TeammateReviewResponseMap, QuizResponseMap, etc.). To display a readable label such as “Review” or “Teammate Review” on the front end, a mapping system is added to convert each ResponseMap subclass into a human-friendly name.
 
 - Implementation Summary: The following code is added in app/models/response.rb:
