@@ -39,8 +39,7 @@ def kind_name
 ```
 
 - How It Works
-  - Check for get_title – If the ResponseMap subclass defines a get_title method, its return value is used directly (e.g., ReviewResponseMap#get_title → "Review").
-  - Fallback to mapping – If there’s no get_title, the method looks up the class name in KIND_LABELS.
-  - Derive label automatically – If not found in the mapping, derive_label_from_class converts the class name into a readable title (e.g., "CustomResponseMap" → "Custom").
-  - Default case – If all else fails, the method returns "Response".
+  - Look for the Hash mapping first (KIND_LABELS): Curated mapping from ResponseMap subclass → label. This fixes cases where inheritance would otherwise return the wrong title (e.g., TeammateReviewResponseMap inheriting “Review”).
+  - get_title second: For legacy/older subclasses that already define get_title, we use it as a fallback
+  - Default: If we cannot determine a label (no map, no mapping, no title), we return "Unknown Type" (or "Response" if the association is missing).
 
