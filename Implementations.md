@@ -99,7 +99,7 @@ def create
 end
 ```
 
-- How It Works
+- **How It Works**
   - The system looks up the ResponseMap using map_id or response_map_id.
   - If the map exists, a new draft Response is created with is_submitted: false.
   - The Response becomes linked to the appropriate reviewer and reviewee through the map.
@@ -126,7 +126,7 @@ def save_draft
 end
 ```
 
-- How It Works
+- **How It Works**
   - Reviewers can save partial work anytime before the submission deadline.
   - The is_submitted flag ensures that once a response is submitted, it can no longer be modified.
   - The deadline_open? method validates that the due date has not passed.
@@ -149,7 +149,7 @@ def update
 end
 ```
 
-- How It Works
+- **How It Works**
   - A reviewer can edit responses only if:
     * The response is still a draft (is_submitted == false), and
     * The assignment deadline is still valid.
@@ -191,7 +191,7 @@ def aggregate_questionnaire_score
 end
 ```
 
-- How It Works
+- **How It Works**
   - Ensures all rubric items are filled before submission.
   - Marks the response as submitted (is_submitted = true) and locks further edits.
   - Uses the helper aggregate_questionnaire_score to calculate total points based on the rubric’s weighted answers.
@@ -214,7 +214,7 @@ def unsubmit
 end
 ```
 
-- How It Works
+- **How It Works**
   - Authorized only for Instructors and Admins through the action_allowed? check.
   - Changes the response’s status back to unsubmitted, allowing the reviewer to edit again.
   - Prevents errors if the response is already open.
@@ -233,7 +233,7 @@ rescue StandardError => e
 end
 ```
 
-- How It Works
+- **How It Works**
   - Accessible only to users with the Instructor or Admin role.
   - The dependent: :destroy in ResponseMap ensures that associated Answer records are automatically removed.
   - Provides clean error handling with proper HTTP status codes.
@@ -296,7 +296,7 @@ resources :responses do
 end
 ```
 
-- How It Works
+- **How It Works**
   - needs_update_link? checks whether:
     * The team’s latest submission occurred after the last review (new version).
     * The current round number is higher than the last review’s round (new round).
