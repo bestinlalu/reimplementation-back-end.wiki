@@ -1,3 +1,5 @@
+In this project, Response model was modified and a Response controller was added. 
+
 # Response Type Mapping
 - Purpose: In Expertiza, each Response is associated with a specific type of ResponseMap (e.g., ReviewResponseMap, TeammateReviewResponseMap, QuizResponseMap, etc.). To display a readable label such as “Review” or “Teammate Review” on the front end, a mapping system is added to convert each ResponseMap subclass into a human-friendly name.
 
@@ -17,12 +19,23 @@ KIND_LABELS = {
 }.freeze
 
 def kind_name
-  return 'Response' if map.nil?
+    return 'Response' if map.nil?
 
-  map_class_name = map.class.name
-  return map.get_title if map.respond_to?(:get_title) && map.get_title.present?
-  KIND_LABELS[map_class_name] || derive_label_from_class(map_class_name)
-end
+    klass_name = map.class.name
+    # use hash for the mapping first
+    if (label = KIND_LABELS[klass_name]).present?
+      return label
+    end
+  
+    # back up plan: use get_title
+    if map.respond_to?(:get_title)
+      title = map.get_title
+      return title if title.present?
+    end
+  
+    # response type doesn't exist
+    'Unknown Type'
+  end
 ```
 
 - How It Works
