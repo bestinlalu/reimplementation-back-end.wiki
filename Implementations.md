@@ -51,23 +51,30 @@ def kind_name
 
 ```ruby
 def action_allowed?
-  case action_name
-  when 'create', 'update', 'save_draft', 'submit', 'next_action'
-    render json: { error: 'forbidden' }, status: :forbidden unless has_role?('Reviewer') && owns_response_or_map?
-  when 'unsubmit', 'destroy'
-    render json: { error: 'forbidden' }, status: :forbidden unless has_role?('Instructor') || has_role?('Admin')
-  end
-end
+    case action_name
+    when 'create', 'update', 'save_draft', 'submit'
+      render json: { error: 'forbidden' }, status: :forbidden unless has_role?('Reviewer')
+    when 'unsubmit', 'destroy'
+      render json: { error: 'forbidden' }, status: :forbidden unless has_role?('Instructor') || has_role?('Admin')
+    end
+ end
 
 private
 
 def owns_response_or_map?
-  return @response.map.reviewer == current_user if @response&.map
-  map_id = params[:response_map_id] || params[:map_id]
-  return false if map_id.blank?
-  map = ResponseMap.find_by(id: map_id)
-  map && map.reviewer == current_user
-end
+    # Member actions: we have @response from set_response
+    return @response.map&.reviewer == current_user if @response&.map && current_user
+
+    # Collection actions (create, next_action): check map ownership
+    map_id = params[:response_map_id] || params[:map_id]
+    return false if map_id.blank?
+
+
+    map = ResponseMap.find_by(id: map_id)
+    return false unless map
+
+    map.reviewer == current_user
+  end
 ```
 
 - **How It Works**
@@ -110,19 +117,15 @@ end
 - **Implementation Summary**: The following method was implemented in ResponsesController#save_draft:
 
 ```ruby
-def save_draft
-  return render json: { error: 'forbidden' }, status: :forbidden unless has_role?('Reviewer')
-  return render json: { error: 'Deadline has passed' }, status: :forbidden unless deadline_open?(@response)
+ def update
+    return render json: { error: 'forbidden' }, status: :forbidden if @response.is_submitted?
+    return render json: { error: 'Deadline has passed' }, status: :forbidden unless deadline_open?(@response)
 
-  if @response.is_submitted?
-    return render json: { error: 'Response already submitted' }, status: :unprocessable_entity
-  end
-
-  if @response.update(response_params)
-    render json: { message: 'Draft saved successfully', response: @response }, status: :ok
-  else
-    render json: { error: @response.errors.full_messages.to_sentence }, status: :unprocessable_entity
-  end
+    if @response.update(response_params)
+      render json: { message: 'Draft updated successfully', response: @response }, status: :ok
+    else
+      render json: { error: @response.errors.full_messages.to_sentence }, status: :unprocessable_entity
+    end
 end
 ```
 
