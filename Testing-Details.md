@@ -382,59 +382,7 @@ end
 *   ✅ Returns HTTP 404 with error message
     
 
-5\. **Saving Drafts**
----------------------
-
-### Requirement:
-
-> The reviewer should be able to save progress without submitting, so they can return later to finish.
-
-### Test Coverage:
-
-#### **Test Case 1: Successful Draft Save**
-
-```ruby
-describe 'PATCH #save_draft' do
-  context 'when update succeeds' do
-    it 'saves draft and returns ok' do
-      patch :save_draft, params: { id: 1, response: { content: 'x' } }
-      expect(response).to have_http_status(:ok)
-      body = JSON.parse(response.body)
-      expect(body['message']).to eq('Draft saved successfully')
-    end
-  end
-end
-```
-
-**What This Tests:**
-
-*   ✅ Reviewer can save partial work
-    
-*   ✅ Response remains in draft state (not submitted)
-    
-*   ✅ Returns success confirmation
-    
-
-#### **Test Case 2: Cannot Save Already Submitted Response**
-
-```ruby
-context 'when already submitted' do
-  it 'returns 422' do
-    patch :save_draft, params: { id: 1, response: { content: 'x' } }
-    expect(response).to have_http_status(:unprocessable_entity)
-    expect(body['error']).to eq('Response already submitted')
-  end
-end
-```
-
-**What This Tests:**
-
-*   ✅ Submitted responses are locked
-    
-*   ✅ Prevents accidental modification of submitted work
-    
-
-6\. **Editing Responses**
+5\. **Editing Responses**
 -------------------------
 
 ### Requirement:
@@ -498,7 +446,7 @@ end
 *   ✅ Enforces time-based restrictions
     
 
-7\. **Submitting Responses**
+6\. **Submitting Responses**
 ----------------------------
 
 ### Requirement:
@@ -595,7 +543,7 @@ end
 *   ✅ Maintains data consistency
     
 
-8\. **Unsubmitting Responses**
+7\. **Unsubmitting Responses**
 ------------------------------
 
 ### Requirement:
@@ -648,7 +596,7 @@ end
 *   ✅ Prevents invalid state transitions
     
 
-9\. **Deleting Responses**
+8\. **Deleting Responses**
 --------------------------
 
 ### Requirement:
