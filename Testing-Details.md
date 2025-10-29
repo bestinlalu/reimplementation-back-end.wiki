@@ -1,9 +1,5 @@
 # RSpec
 
-# Testing cases for Response model
-
-## Test Coverage in Response_kind_name_spec.rb
-
 1\. **Response Kind Name Hash (Response Model)**
 ---------------------------------------------
 
