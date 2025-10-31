@@ -77,32 +77,72 @@ The method gets the class name of the response_map and looks it up in this hash.
 
 ### Requirement:
 
-> When a new round starts, or when a team has submitted a new version of their work, the next time a reviewer works on a review, they should get an "Update" link to start a new review instead of an "Edit" link to edit the existing review.
+> If the reviewee has new work after the last submitted review, or the assignment moved to a later round, the reviewer should see “Update” (start a new review). Otherwise, show “Edit” (continue the existing one).
 
 ### Implementation in ResponseMap Model:
+- Decision method
+  - Uses only submitted responses as the baseline.
+  - Detects new work by comparing timestamps from the reviewee participant, their team, and team membership rows.
+  - Derives the current round from assignment due dates (since Assignment has no current_round).
 
 ```ruby
 def needs_update_link?
-  last = Response.where(map_id: id).order(created_at: :desc).first
+  # 1) Most recent submitted review for this map
+  last = Response.where(map_id: id, is_submitted: true)
+                 .order(Arel.sql('created_at DESC')).first
   return true if last.nil?
 
   last_created_at = last.created_at
 
-  # Condition 1: Newer submission
-  if reviewee.respond_to?(:latest_submission_at) &&
-     reviewee.latest_submission_at.present? &&
-     reviewee.latest_submission_at > last_created_at
-    return true
-  end
+  # 2) Newer “submission-like” activity by reviewee or their team
+  latest_submission = latest_submission_at_for_reviewee
+  return true if latest_submission.present? && latest_submission > last_created_at
 
-  # Condition 2: Round advanced
-  if respond_to?(:current_round)
-    last_round = (last.respond_to?(:round) ? last.round : 0).to_i
-    curr_round = current_round.to_i
-    return true if curr_round > last_round
-  end
+  # 3) Round advanced (derived from due dates)
+  last_round = (last.respond_to?(:round, true) ? last.round : 0).to_i
+  curr_round = current_round_safely.to_i
+  return true if curr_round.positive? && curr_round > last_round
 
   false
+end
+
+# Best-effort timestamp of when the reviewee (or their team) last touched the work.
+def latest_submission_at_for_reviewee
+  return nil unless reviewee
+
+  candidates = []
+  candidates << reviewee.updated_at if reviewee.updated_at.present?
+
+  if reviewee.respond_to?(:team) && reviewee.team
+    team = reviewee.team
+    candidates << team.updated_at if team.updated_at.present?
+
+    if team.respond_to?(:teams_participants)
+      team.teams_participants.each do |tp|
+        candidates << tp.updated_at if tp.updated_at.present?
+      end
+    end
+
+    if team.respond_to?(:teams_users)
+      team.teams_users.each do |tu|
+        candidates << tu.updated_at if tu.updated_at.present?
+      end
+    end
+  end
+
+  candidates.compact.max
+end
+
+# Infer the current review round from due dates when the assignment doesn’t provide it directly.
+def current_round_safely
+  return 0 unless assignment
+
+  due_dates = Array(assignment.due_dates).select { |d| d.round.present? && d.due_at.present? }
+  return 0 if due_dates.empty?
+
+  past = due_dates.select { |d| d.due_at <= Time.current }
+  reference = past.max_by(&:due_at) || due_dates.min_by(&:due_at)
+  reference.round.to_i
 end
 ```
 
@@ -112,182 +152,104 @@ end
 
 
 ```ruby
-context 'when there is no previous response' do
-  it 'returns true (should show Update link for first review)' do
-    expect(Response.where(map_id: response_map.id).count).to eq(0)
-    expect(response_map.needs_update_link?).to be true
-  end
-end
+it 'returns true when no submitted response exists yet' do
+      expect(response_map.needs_update_link?).to be true
+    end
 ```
 
-**Logic:**
+**Expect:**
 
-*   **Scenario**: Reviewer is starting a brand new review
-    
-*   **Expected Behavior**: Show "Update" link (or "Begin Review")
-    
-*   **Why**: No previous response exists, so this is technically creating a new one
+*   Update. There’s nothing to edit; the reviewer is starting fresh.
     
 
-#### **Test Case 2: New Submission After Last Review**
+#### **Test Case  2: No new activity after submitted review**
+
 
 ```ruby
-context 'when reviewee has submitted new work after last review' do
-  it 'returns true (should show Update link)' do
-    Response.create!(map_id: response_map.id, created_at: 5.days.ago)
-    
-    allow(reviewee_team).to receive(:latest_submission_at).and_return(1.day.ago)
-    
-    expect(response_map.needs_update_link?).to be true
-  end
-end
+it 'returns false when the last submitted response is the most recent activity' do
+      Response.create!(map_id: response_map.id, is_submitted: true, created_at: response_time, updated_at: response_time)
+
+      expect(response_map.needs_update_link?).to be false
+    end
+
 ```
 
-**Logic:**
+**Expect:**
 
-*   **Timeline**:
-    
-    *   Review created: 5 days ago
-        
-    *   Team submitted new work: 1 day ago
-        
-*   **Comparison**: 1.day.ago > 5.days.ago → TRUE
-    
-*   **Expected Behavior**: Show "Update" link
-    
-*   **Why**: Team has submitted newer work since the last review, so reviewer should create a NEW response to review the updated submission
-    
+*   Create a submitted Response with timestamp T1.
+*   Do not change participant/team timestamps.
+*   Expect: Edit. Nothing changed since T1.
 
-#### **Test Case 3: No New Submission**
+
+#### **Test Case 3: Reviewee participant updated**
+
 
 ```ruby
-context 'when reviewee has NOT submitted new work after last review' do
-  it 'returns false (should show Edit link)' do
-    Response.create!(map_id: response_map.id, created_at: 1.day.ago)
-    
-    allow(reviewee_team).to receive(:latest_submission_at).and_return(5.days.ago)
-    
-    expect(response_map.needs_update_link?).to be false
-  end
-end
+it 'returns true when the reviewee participant updates after the last submitted response' do
+      Response.create!(map_id: response_map.id, is_submitted: true, created_at: response_time, updated_at: response_time)
+      reviewee_participant.update_column(:updated_at, response_time + 2.days)
+
+      expect(response_map.needs_update_link?).to be true
+    end
 ```
 
-**Logic:**
+**Expect:**
 
-*   **Timeline**:
-    
-    *   Team submitted work: 5 days ago
-        
-    *   Review created: 1 day ago
-        
-*   **Comparison**: 5.days.ago > 1.day.ago → FALSE
-    
-*   **Expected Behavior**: Show "Edit" link
-    
-*   **Why**: No new submission since last review, so reviewer can continue editing their existing response
-    
+*   Update. New work exists after the last review.
+*   Create a submitted Response with timestamp T1.
+*   Set reviewee_participant.updated_at = T1 + delta.
 
-#### **Test Case 4: Round Advanced**
+
+#### **Test Case 4: Reviewee team updated**
+
 
 ```ruby
-context 'when round has advanced since last review' do
-  it 'returns true (should show Update link)' do
-    last_response = Response.create!(map_id: response_map.id, created_at: 5.days.ago)
-    allow(last_response).to receive(:round).and_return(1)
-    allow(response_map).to receive(:current_round).and_return(2)
-    
-    expect(response_map.needs_update_link?).to be true
-  end
-end
+it 'returns true when the reviewee team updates after the last submitted response' do
+      Response.create!(map_id: response_map.id, is_submitted: true, created_at: response_time, updated_at: response_time)
+      team.update_column(:updated_at, response_time + 2.days)
+
+      expect(response_map.needs_update_link?).to be true
+    end
 ```
 
-**Logic:**
+**Expect:**
 
-*   **State**:
-    
-    *   Last response was in: Round 1
-        
-    *   Current round is: Round 2
-        
-*   **Comparison**: 2 > 1 → TRUE
-    
-*   **Expected Behavior**: Show "Update" link
-    
-*   **Why**: Assignment has moved to a new round, requiring a NEW response for the new round
-    
+*   Update. 
+*   Same as test 3, but advance team.updated_at.
 
-#### **Test Case 5: Same Round, No New Work**
-```ruby
-context 'when round has NOT advanced and no new submission' do
-  it 'returns false (should show Edit link)' do
-    last_response = Response.create!(map_id: response_map.id, created_at: 1.day.ago)
-    allow(last_response).to receive(:round).and_return(2)
-    allow(response_map).to receive(:current_round).and_return(2)
-    allow(reviewee_team).to receive(:latest_submission_at).and_return(5.days.ago)
-    
-    expect(response_map.needs_update_link?).to be false
-  end
-end
-```
+#### **Test Case  5: Later round passed**
 
-**Logic:**
-
-*   **State**:
-    
-    *   Last response: Round 2
-        
-    *   Current round: Round 2
-        
-    *   Last submission: 5 days ago (before review at 1 day ago)
-        
-*   **Conditions**: Both FALSE
-    
-    *   Same round: 2 == 2 → No round change
-        
-    *   No new submission: 5.days.ago < 1.day.ago
-        
-*   **Expected Behavior**: Show "Edit" link
-    
-*   **Why**: Nothing has changed, so reviewer can edit their existing response
-    
-
-#### **Test Case 6: Both Conditions Met**
 
 ```ruby
-context 'when BOTH new submission AND new round' do
-  it 'returns true (should show Update link)' do
-    last_response = Response.create!(map_id: response_map.id, created_at: 5.days.ago)
-    allow(last_response).to receive(:round).and_return(1)
-    allow(response_map).to receive(:current_round).and_return(2)
-    allow(reviewee_team).to receive(:latest_submission_at).and_return(1.day.ago)
-    
-    expect(response_map.needs_update_link?).to be true
+it 'returns true when a later review round has passed since the last response' do
+      Response.create!(map_id: response_map.id, is_submitted: true, created_at: response_time, updated_at: response_time)
+
+      assignment.due_dates.create!(
+        due_at: response_time + 1.day,
+        deadline_type_id: 1,
+        submission_allowed_id: 1,
+        review_allowed_id: 1,
+        round: 1
+      )
+
+      assignment.due_dates.create!(
+        due_at: Time.zone.now - 1.day,
+        deadline_type_id: 1,
+        submission_allowed_id: 1,
+        review_allowed_id: 1,
+        round: 2
+      )
+
+      expect(response_map.needs_update_link?).to be true
+    end
   end
-end
 ```
 
-**Logic:**
+**Expect:**
 
-*   **State**:
-    
-    *   Last response: Round 1, 5 days ago
-        
-    *   Current: Round 2
-        
-    *   New submission: 1 day ago
-        
-*   **Conditions**: BOTH TRUE
-    
-    *   Round advanced: 2 > 1 → TRUE
-        
-    *   New submission: 1.day.ago > 5.days.ago → TRUE
-        
-*   **Expected Behavior**: Show "Update" link
-    
-*   **Why**: Both triggers are present - definitely need a new response
-    
-
-
+*   Update. (current round computed as 2 > last response’s round).
+*   Create submitted Response at T1.
+*   Add due dates with round: 1 before/near T1 and round: 2 in the past relative to now.
 
 # Testing cases for Response controller
 
